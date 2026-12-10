@@ -1916,8 +1916,6 @@ def GCPT(raw=False, update=False, config=None):
 
     status_list = config["GCPT"].get("status", ["operating"])  # noqa: F841
 
-    BTU_PER_KWH = 3412.14
-
     df = df.rename(columns=RENAME_COLUMNS)
     df_final = (
         df.pipe(set_column_name, "GCPT")
@@ -1936,7 +1934,6 @@ def GCPT(raw=False, update=False, config=None):
             lat=df["lat"].apply(pd.to_numeric, errors="coerce"),
             lon=df["lon"].apply(pd.to_numeric, errors="coerce"),
             Set=df["CHP"].replace({"yes": "CHP", "no": "PP"}),
-            Efficiency=BTU_PER_KWH / df["Heat rate (Btu per kWh)"],
         )
         .query("Status in @status_list")
         .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])

@@ -180,8 +180,8 @@ def test_gem_keeps_source_name(monkeypatch):
     assert get_name(data.GEM()) == "GEM"
 
 
-def test_gcpt_keeps_chp_and_efficiency(tmp_path, monkeypatch):
-    """GCPT derives Set from 'CHP' and Efficiency from the heat rate (Amer 9)."""
+def test_gcpt_keeps_chp(tmp_path, monkeypatch):
+    """GCPT derives Set from 'CHP' and ignores the default heat rates (Amer 9)."""
     units = pd.DataFrame(
         {
             "Plant name": ["Amer"],
@@ -192,7 +192,7 @@ def test_gcpt_keeps_chp_and_efficiency(tmp_path, monkeypatch):
             "Latitude": [51.71],
             "Longitude": [4.84],
             "Start year": [1993],
-            "Retired year": [2023],
+            "Retired year": [None],
             "Planned retirement": [None],
             "Country/Area": ["Netherlands"],
             "GEM unit/phase ID": ["G100001021429"],
@@ -208,4 +208,4 @@ def test_gcpt_keeps_chp_and_efficiency(tmp_path, monkeypatch):
     df = data.GCPT(config=config)
 
     assert df.Set.tolist() == ["CHP"]
-    assert df.Efficiency.tolist() == pytest.approx([0.4])
+    assert df.Efficiency.isna().all()
