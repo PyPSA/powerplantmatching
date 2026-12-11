@@ -178,3 +178,34 @@ def test_gem_keeps_source_name(monkeypatch):
         frame.columns.name = tracker
         monkeypatch.setattr(data, tracker, lambda frame=frame, **kwargs: frame)
     assert get_name(data.GEM()) == "GEM"
+
+
+def test_gcpt_keeps_chp(tmp_path, monkeypatch):
+    """GCPT derives Set from 'CHP' and ignores the default heat rates (Amer 9)."""
+    units = pd.DataFrame(
+        {
+            "Plant name": ["Amer"],
+            "Unit name": ["9"],
+            "Combustion technology": ["supercritical"],
+            "Coal type": ["bituminous"],
+            "Capacity (MW)": [600.0],
+            "Latitude": [51.71],
+            "Longitude": [4.84],
+            "Start year": [1993],
+            "Retired year": [None],
+            "Planned retirement": [None],
+            "Country/Area": ["Netherlands"],
+            "GEM unit/phase ID": ["G100001021429"],
+            "Status": ["retired"],
+            "CHP": ["yes"],
+            "Heat rate (Btu per kWh)": [8530.35],
+        }
+    )
+    path = tmp_path / "gcpt.xlsx"
+    units.to_excel(path, sheet_name="Units", index=False)
+    monkeypatch.setattr(data, "get_raw_file", lambda *args, **kwargs: path)
+
+    df = data.GCPT(config=config)
+
+    assert df.Set.tolist() == ["CHP"]
+    assert df.Efficiency.isna().all()

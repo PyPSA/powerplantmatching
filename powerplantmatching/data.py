@@ -1781,7 +1781,7 @@ def GBPT(raw=False, update=False, config=None):
             ),
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .assign(Technology=np.nan)
         .assign(Set=np.nan)
         .pipe(clean_name)
@@ -1841,7 +1841,7 @@ def GNPT(raw=False, update=False, config=None):
             lon=df["lon"].apply(pd.to_numeric, errors="coerce"),
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .assign(Fueltype="Nuclear")
         .assign(Technology="Steam Turbine")
         .assign(Set="PP")
@@ -1916,8 +1916,6 @@ def GCPT(raw=False, update=False, config=None):
 
     status_list = config["GCPT"].get("status", ["operating"])  # noqa: F841
 
-    BTU_PER_KWH = 3412.14
-
     df = df.rename(columns=RENAME_COLUMNS)
     df_final = (
         df.pipe(set_column_name, "GCPT")
@@ -1936,10 +1934,9 @@ def GCPT(raw=False, update=False, config=None):
             lat=df["lat"].apply(pd.to_numeric, errors="coerce"),
             lon=df["lon"].apply(pd.to_numeric, errors="coerce"),
             Set=df["CHP"].replace({"yes": "CHP", "no": "PP"}),
-            Efficiency=BTU_PER_KWH / df["Heat rate (Btu per kWh)"],
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .pipe(
             lambda x: x.replace(
                 {"Fueltype": fueltype_dict, "Technology": technology_dict}
@@ -1999,7 +1996,7 @@ def GGTPT(raw=False, update=False, config=None):
             lon=df["lon"].apply(pd.to_numeric, errors="coerce"),
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .assign(Fueltype="Geothermal")
         .assign(Technology="Steam Turbine")
         .assign(Set="PP")
@@ -2066,7 +2063,7 @@ def GWPT(raw=False, update=False, config=None):
             lon=df["lon"].apply(pd.to_numeric, errors="coerce"),
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .pipe(lambda x: x.replace({"Technology": technology_dict}))
         .assign(Fueltype="Wind")
         .assign(Set="PP")
@@ -2131,7 +2128,7 @@ def GSPT(raw=False, update=False, config=None):
             lon=df["lon"].apply(pd.to_numeric, errors="coerce"),
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .pipe(lambda x: x.replace({"Technology": technology_dict}))
         .assign(Fueltype="Solar")
         .assign(Set="PP")
@@ -2233,7 +2230,7 @@ def GGPT(raw=False, update=False, config=None):
             Fueltype=df.apply(classify_fuel, axis=1),
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .pipe(lambda x: x.replace({"Technology": technology_dict}))
         .pipe(lambda x: x.replace({"Set": set_dict}))
         .pipe(clean_name)
@@ -2298,7 +2295,7 @@ def GHPT(raw=False, update=False, config=None):
             lon=df["lon"].apply(pd.to_numeric, errors="coerce"),
         )
         .query("Status in @status_list")
-        .pipe(lambda x: x[df.columns.intersection(config.get("target_columns"))])
+        .pipe(lambda x: x[x.columns.intersection(config.get("target_columns"))])
         .pipe(lambda x: x.replace({"Technology": technology_dict}))
         .assign(Fueltype="Hydro")
         .assign(Set="PP")
