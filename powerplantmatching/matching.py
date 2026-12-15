@@ -30,7 +30,7 @@ def best_matches(links):
     links : pd.DataFrame
         Links as returned by duke
     """
-    labels = links.columns.difference({"scores"})
+    labels = [*links.columns.difference({"scores"}), "scores"]
     if links.empty:
         return pd.DataFrame(columns=labels)
     else:
@@ -117,9 +117,10 @@ def cross_matches(sets_of_pairs, labels=None):
     Parameters
     ----------
     sets_of_pairs : list
-        list of pd.Dataframe's containing only the matches (without
-        scores), obtained from the linkfile (duke() and
-        best_matches())
+        list of pd.Dataframe's containing the matches and their scores,
+        obtained from the linkfile (duke() and best_matches()). Links
+        are merged by descending score, with at most one entry per
+        dataset in a row.
     labels : list of strings
         list of names of the databases, used for specifying the order
         of the output
@@ -127,18 +128,22 @@ def cross_matches(sets_of_pairs, labels=None):
     """
     m_all = sets_of_pairs
     if labels is None:
-        labels = np.unique([x.columns for x in m_all])
-    matches = None
-    for label in labels:
-        base = [m.set_index(label) for m in m_all if label in m and not m.empty]
-        if base:
-            match_base = pd.concat(base, axis=1).reset_index()
-            if matches is None:
-                matches = match_base.reindex(columns=labels)
-            else:
-                matches = pd.concat([matches, match_base], sort=True)
+        labels = np.unique([x.columns[:2] for x in m_all])
+    links = [
+        (score, (m.columns[0], x), (m.columns[1], y))
+        for m in m_all
+        for x, y, score in m.itertuples(index=False)
+    ]
+    cluster = {}
+    for _, a, b in sorted(links, key=lambda link: link[0], reverse=True):
+        ca, cb = cluster.get(a, dict([a])), cluster.get(b, dict([b]))
+        if ca is not cb and not ca.keys() & cb.keys():
+            ca.update(cb)
+            cluster.update(dict.fromkeys(ca.items(), ca))
+    matches = pd.DataFrame({id(c): c for c in cluster.values()}.values())
+    matches = matches.reindex(columns=labels)
 
-    if matches is None or matches.empty:
+    if matches.empty:
         logger.warning("No matches found")
         return pd.DataFrame(columns=labels)
 
@@ -146,17 +151,6 @@ def cross_matches(sets_of_pairs, labels=None):
         cols = ", ".join(matches.columns[matches.isnull().all()])
         logger.warning(f"No matches found for data source {cols}")
 
-    matches = matches.drop_duplicates().reset_index(drop=True)
-    for label in labels:
-        matches = pd.concat(
-            [
-                matches.groupby(label, as_index=False, sort=False).apply(
-                    lambda x: x.loc[x.isnull().sum(axis=1).idxmin()],
-                    include_groups=False,
-                ),
-                matches[matches[label].isnull()],
-            ]
-        ).reset_index(drop=True)
     return (
         matches.assign(length=matches.notna().sum(axis=1))
         .sort_values(by="length", ascending=False)
