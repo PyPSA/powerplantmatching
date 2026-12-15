@@ -7,7 +7,7 @@ Functions for linking and combining different datasets
 """
 
 import logging
-from itertools import combinations
+from itertools import combinations, repeat
 
 import numpy as np
 import pandas as pd
@@ -23,14 +23,15 @@ logger = logging.getLogger(__name__)
 def best_matches(links):
     """
     Subsequent to duke() with singlematch=True. Returns reduced list of
-    matches on the base of the highest score for each duplicated entry.
+    matches and their scores on the base of the highest score for each
+    duplicated entry.
 
     Parameters
     ----------
     links : pd.DataFrame
         Links as returned by duke
     """
-    labels = links.columns.difference({"scores"})
+    labels = [*links.columns.difference({"scores"}), "scores"]
     if links.empty:
         return pd.DataFrame(columns=labels)
     else:
@@ -100,7 +101,7 @@ def compare_two_datasets(dfs, labels, country_wise=True, config=None, **dukeargs
         links = duke(dfs, labels=labels, **dukeargs)
 
     if links.empty:
-        matches = pd.DataFrame(columns=labels)
+        matches = pd.DataFrame(columns=[*labels, "scores"])
     else:
         matches = best_matches(links)
 
@@ -114,49 +115,46 @@ def cross_matches(sets_of_pairs, labels=None):
     though they did not match directly but indirectly through a
     connecting identifier of another database.
 
+    Links are merged in the order of descending scores into clusters
+    with at most one entry per dataset. A link which would join two
+    entries of the same dataset is dropped.
+
     Parameters
     ----------
     sets_of_pairs : list
-        list of pd.Dataframe's containing only the matches (without
-        scores), obtained from the linkfile (duke() and
-        best_matches())
+        list of pd.Dataframe's containing the matches of two datasets
+        and optionally their "scores", as obtained from
+        compare_two_datasets().
     labels : list of strings
         list of names of the databases, used for specifying the order
         of the output
 
     """
-    m_all = sets_of_pairs
     if labels is None:
-        labels = np.unique([x.columns for x in m_all])
-    matches = None
-    for label in labels:
-        base = [m.set_index(label) for m in m_all if label in m and not m.empty]
-        if base:
-            match_base = pd.concat(base, axis=1).reset_index()
-            if matches is None:
-                matches = match_base.reindex(columns=labels)
-            else:
-                matches = pd.concat([matches, match_base], sort=True)
+        labels = np.unique([c for m in sets_of_pairs for c in m.columns[:2]])
 
-    if matches is None or matches.empty:
+    edges = [
+        ((a, x), (b, y), score)
+        for m in sets_of_pairs
+        for a, b in [m.columns[:2]]
+        for x, y, score in zip(m[a], m[b], m.get("scores", repeat(1.0)))
+    ]
+    if not edges:
         logger.warning("No matches found")
         return pd.DataFrame(columns=labels)
 
-    if matches.isnull().all().any():
-        cols = ", ".join(matches.columns[matches.isnull().all()])
-        logger.warning(f"No matches found for data source {cols}")
+    cluster = {}
+    for a, b, _ in sorted(edges, key=lambda e: e[2], reverse=True):
+        ca, cb = cluster.get(a, dict([a])), cluster.get(b, dict([b]))
+        if ca is cb or ca.keys() & cb.keys():
+            continue
+        ca.update(cb)
+        cluster.update(dict.fromkeys(ca.items(), ca))
 
-    matches = matches.drop_duplicates().reset_index(drop=True)
-    for label in labels:
-        matches = pd.concat(
-            [
-                matches.groupby(label, as_index=False, sort=False).apply(
-                    lambda x: x.loc[x.isnull().sum(axis=1).idxmin()],
-                    include_groups=False,
-                ),
-                matches[matches[label].isnull()],
-            ]
-        ).reset_index(drop=True)
+    matches = pd.DataFrame({id(c): c for c in cluster.values()}.values())
+    if missing := [label for label in labels if label not in matches]:
+        logger.warning(f"No matches found for data source {', '.join(missing)}")
+
     return (
         matches.assign(length=matches.notna().sum(axis=1))
         .sort_values(by="length", ascending=False)
