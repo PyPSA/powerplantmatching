@@ -8,7 +8,7 @@ SPDX-License-Identifier: MIT
 
 ## Upcoming Version
 
-* Bugfix: `cross_matches()` no longer drops consistent links between data sources. Before, plants matched across sources could reappear as duplicates from a fully included source (e.g. the coal plants Mannheim and Scholven). Links are now merged by descending score with at most one entry per source. `compare_two_datasets()` now also returns the scores.
+* Bugfix: `cross_matches()` no longer drops consistent links between data sources, which reappeared as duplicates from fully included sources (e.g. the coal plants Mannheim and Scholven). Links are now merged by descending score.
 
 * **Breaking change:** The option `matched_data_url` in the config must now be an http(s) URL; local paths no longer work.
 

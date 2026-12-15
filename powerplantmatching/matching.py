@@ -7,7 +7,7 @@ Functions for linking and combining different datasets
 """
 
 import logging
-from itertools import combinations, repeat
+from itertools import combinations
 
 import numpy as np
 import pandas as pd
@@ -23,8 +23,7 @@ logger = logging.getLogger(__name__)
 def best_matches(links):
     """
     Subsequent to duke() with singlematch=True. Returns reduced list of
-    matches and their scores on the base of the highest score for each
-    duplicated entry.
+    matches on the base of the highest score for each duplicated entry.
 
     Parameters
     ----------
@@ -101,7 +100,7 @@ def compare_two_datasets(dfs, labels, country_wise=True, config=None, **dukeargs
         links = duke(dfs, labels=labels, **dukeargs)
 
     if links.empty:
-        matches = pd.DataFrame(columns=[*labels, "scores"])
+        matches = pd.DataFrame(columns=labels)
     else:
         matches = best_matches(links)
 
@@ -115,45 +114,42 @@ def cross_matches(sets_of_pairs, labels=None):
     though they did not match directly but indirectly through a
     connecting identifier of another database.
 
-    Links are merged in the order of descending scores into clusters
-    with at most one entry per dataset. A link which would join two
-    entries of the same dataset is dropped.
-
     Parameters
     ----------
     sets_of_pairs : list
-        list of pd.Dataframe's containing the matches of two datasets
-        and optionally their "scores", as obtained from
-        compare_two_datasets().
+        list of pd.Dataframe's containing the matches and their scores,
+        obtained from the linkfile (duke() and best_matches()). Links
+        are merged by descending score, with at most one entry per
+        dataset in a row.
     labels : list of strings
         list of names of the databases, used for specifying the order
         of the output
 
     """
+    m_all = sets_of_pairs
     if labels is None:
-        labels = np.unique([c for m in sets_of_pairs for c in m.columns[:2]])
-
-    edges = [
-        ((a, x), (b, y), score)
-        for m in sets_of_pairs
-        for a, b in [m.columns[:2]]
-        for x, y, score in zip(m[a], m[b], m.get("scores", repeat(1.0)))
+        labels = np.unique([x.columns[:2] for x in m_all])
+    links = [
+        (score, (m.columns[0], x), (m.columns[1], y))
+        for m in m_all
+        for x, y, score in m.itertuples(index=False)
     ]
-    if not edges:
+    cluster = {}
+    for _, a, b in sorted(links, key=lambda link: link[0], reverse=True):
+        ca, cb = cluster.get(a, dict([a])), cluster.get(b, dict([b]))
+        if ca is not cb and not ca.keys() & cb.keys():
+            ca.update(cb)
+            cluster.update(dict.fromkeys(ca.items(), ca))
+    matches = pd.DataFrame({id(c): c for c in cluster.values()}.values())
+    matches = matches.reindex(columns=labels)
+
+    if matches.empty:
         logger.warning("No matches found")
         return pd.DataFrame(columns=labels)
 
-    cluster = {}
-    for a, b, _ in sorted(edges, key=lambda e: e[2], reverse=True):
-        ca, cb = cluster.get(a, dict([a])), cluster.get(b, dict([b]))
-        if ca is cb or ca.keys() & cb.keys():
-            continue
-        ca.update(cb)
-        cluster.update(dict.fromkeys(ca.items(), ca))
-
-    matches = pd.DataFrame({id(c): c for c in cluster.values()}.values())
-    if missing := [label for label in labels if label not in matches]:
-        logger.warning(f"No matches found for data source {', '.join(missing)}")
+    if matches.isnull().all().any():
+        cols = ", ".join(matches.columns[matches.isnull().all()])
+        logger.warning(f"No matches found for data source {cols}")
 
     return (
         matches.assign(length=matches.notna().sum(axis=1))
