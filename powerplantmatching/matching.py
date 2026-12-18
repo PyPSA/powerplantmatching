@@ -12,7 +12,7 @@ from itertools import combinations
 import numpy as np
 import pandas as pd
 
-from .cleaning import clean_technology
+from .cleaning import active_only_vintage, clean_technology
 from .core import get_config, get_obj_if_Acc
 from .duke import duke
 from .utils import get_name, parmap, read_csv_if_string
@@ -299,16 +299,25 @@ def reduce_matched_dataframe(df, show_orig_names=False, config=None):
 
     # set low priority on Fueltype 'Other' and Set 'PP'
     # turn it since aggregating only possible for axis=0
-    sdf = (
+    stacked = (
         df.assign(Set=lambda df: df.Set.where(df.Set != "PP"))
         .assign(Fueltype=lambda df: df.Fueltype.where(df.Fueltype != "Other"))
         .stack(1, future_stack=True)
         .reindex(rel_scores.index, level=1)
-        .groupby(level=0)
+    )
+    # In clusters mixing retired and active units, the vintage fields
+    # must come from the active units only (see active_only_vintage).
+    vintage = active_only_vintage(
+        stacked, stacked.index.get_level_values(0), efficiency="first"
+    )
+    sdf = (
+        stacked.groupby(level=0)
         .agg(props_for_groups)
         .assign(Set=lambda df: df.Set.fillna("PP"))
         .assign(Fueltype=lambda df: df.Fueltype.fillna("Other"))
     )
+    if not vintage.empty:
+        sdf.loc[vintage.index, vintage.columns] = vintage
 
     if show_orig_names:
         sdf = sdf.assign(**dict(df.Name))

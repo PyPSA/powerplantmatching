@@ -114,3 +114,108 @@ def test_aggregate_units(fueltype, with_blocks, n_plants):
     ).reindex(columns=config["target_columns"])
     res = aggregate_units(df, dataset_name="GCPT", config=config)
     assert len(res) == n_plants
+
+
+def _link_all_as_duplicates(df, threads=1):
+    """Stand-in for duke(): declare all rows duplicates of each other."""
+    idx = list(df.index)
+    return pd.DataFrame({"one": idx[:-1] + idx[1:], "two": idx[1:] + idx[:-1]})
+
+
+@pytest.mark.parametrize(
+    "units, expected",
+    [
+        # Datteln-like: vintage/efficiency from the active unit only,
+        # capacity sum unchanged
+        (
+            [
+                dict(
+                    Capacity=300.0,
+                    Efficiency=0.34,
+                    DateIn=1964,
+                    DateRetrofit=1969,
+                    DateOut=2014,
+                ),
+                dict(Capacity=1052.0, Efficiency=0.45, DateIn=2020),
+            ],
+            dict(
+                Capacity=1352.0,
+                Efficiency=0.45,
+                DateIn=2020,
+                DateRetrofit=np.nan,
+                DateOut=np.nan,
+            ),
+        ),
+        # Wilhelmshaven-like: past DateOut of the retired unit must not
+        # make the active plant look retired
+        (
+            [
+                dict(Capacity=855.0, Efficiency=0.38, DateIn=1976, DateOut=2021),
+                dict(Capacity=726.0, Efficiency=0.46, DateIn=2015),
+            ],
+            dict(
+                Capacity=1581.0,
+                Efficiency=0.46,
+                DateIn=2015,
+                DateRetrofit=np.nan,
+                DateOut=np.nan,
+            ),
+        ),
+        # entirely retired cluster: unchanged aggregation
+        (
+            [
+                dict(
+                    Capacity=300.0,
+                    Efficiency=0.34,
+                    DateIn=1964,
+                    DateRetrofit=1969,
+                    DateOut=2014,
+                ),
+                dict(Capacity=200.0, Efficiency=0.36, DateIn=1970, DateOut=2020),
+            ],
+            dict(
+                Capacity=500.0,
+                Efficiency=0.348,
+                DateIn=1964,
+                DateRetrofit=1969,
+                DateOut=2020,
+            ),
+        ),
+        # entirely active cluster: unchanged aggregation
+        (
+            [
+                dict(Capacity=300.0, Efficiency=0.40, DateIn=1990, DateOut=2040),
+                dict(Capacity=200.0, Efficiency=0.50, DateIn=2010),
+            ],
+            dict(
+                Capacity=500.0,
+                Efficiency=0.44,
+                DateIn=1990,
+                DateRetrofit=np.nan,
+                DateOut=2040,
+            ),
+        ),
+    ],
+)
+def test_aggregate_units_retired_active_mix(monkeypatch, units, expected):
+    monkeypatch.setattr("powerplantmatching.cleaning.duke", _link_all_as_duplicates)
+    config = get_config()
+    base = dict(
+        Name="Kraftwerk Musterstadt",
+        Fueltype="Hard Coal",
+        Technology="Steam Turbine",
+        Set="PP",
+        Country="Germany",
+        lat=51.0,
+        lon=10.0,
+    )
+    df = pd.DataFrame([{**base, **unit} for unit in units]).reindex(
+        columns=config["target_columns"]
+    )
+    res = aggregate_units(df, dataset_name="GCPT", config=config)
+    assert len(res) == 1
+    for col, value in expected.items():
+        if pd.isna(value):
+            assert pd.isna(res[col].iloc[0]), col
+        else:
+            assert res[col].iloc[0] == pytest.approx(value), col

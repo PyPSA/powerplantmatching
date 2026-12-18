@@ -52,6 +52,64 @@ AGGREGATION_FUNCTIONS = {
     "Efficiency": "sum",  # note this is weighted mean
 }
 
+# Fields that describe the vintage of a plant. In a cluster mixing retired
+# and active units these must come from the active units only, otherwise
+# e.g. a plant rebuilt in 2020 inherits the 1964 commissioning year (and
+# efficiency) of its retired predecessor units, and a past DateOut of a
+# retired unit can make the whole active plant look retired.
+VINTAGE_COLUMNS = ["DateIn", "DateRetrofit", "DateOut", "Efficiency"]
+
+
+def active_only_vintage(df, groups, reference_year=None, efficiency="weighted"):
+    """
+    Vintage fields from active units only, for mixed retired/active groups.
+
+    A unit counts as retired if its ``DateOut`` is set and lies before
+    ``reference_year`` (default: the current year). For every group in
+    ``groups`` that contains both retired and active entries, return the
+    ``DateIn`` (min), ``DateRetrofit`` (max), ``DateOut`` (max) and
+    ``Efficiency`` aggregated over the active entries only. Groups that
+    are entirely retired or entirely active are not returned, so their
+    aggregation is unchanged. Capacity is deliberately not touched here.
+
+    ``efficiency="weighted"`` gives the capacity-weighted mean (as in
+    `aggregate_units`); ``efficiency="first"`` gives the first non-null
+    value in row order (as in `reduce_matched_dataframe`, where rows are
+    ordered by source reliability).
+    """
+    cols = [c for c in VINTAGE_COLUMNS if c in df.columns]
+    if not cols or "DateOut" not in df.columns or df.empty:
+        return pd.DataFrame(columns=cols)
+    if reference_year is None:
+        reference_year = pd.Timestamp.now().year
+    groups = pd.Series(groups, index=df.index)
+
+    date_out = pd.to_numeric(df["DateOut"], errors="coerce")
+    retired = date_out.notna() & (date_out < reference_year)
+    grouped_retired = retired.groupby(groups)
+    mixed = grouped_retired.any() & ~grouped_retired.all()
+    mixed_groups = mixed[mixed].index
+    if mixed_groups.empty:
+        return pd.DataFrame(columns=cols)
+
+    active = df.loc[~retired & groups.isin(mixed_groups)]
+    active_groups = groups.loc[active.index]
+    result = pd.DataFrame(index=mixed_groups)
+    for col, func in [("DateIn", "min"), ("DateRetrofit", "max"), ("DateOut", "max")]:
+        if col in cols:
+            values = pd.to_numeric(active[col], errors="coerce")
+            result[col] = values.groupby(active_groups).agg(func)
+    if "Efficiency" in cols:
+        eff = pd.to_numeric(active["Efficiency"], errors="coerce")
+        if efficiency == "first":
+            result["Efficiency"] = eff.groupby(active_groups).first()
+        else:
+            capacity = pd.to_numeric(active["Capacity"], errors="coerce")
+            numerator = (eff * capacity).groupby(active_groups).sum(min_count=1)
+            denominator = capacity.groupby(active_groups).sum(min_count=1)
+            result["Efficiency"] = (numerator / denominator).where(lambda s: s != 0)
+    return result.reindex(columns=cols)
+
 
 def clean_name(df, config=None):
     """
@@ -482,6 +540,11 @@ def aggregate_units(
     str_cols = list({"Name", "Country", "Fueltype", "Technology", "Set"} & set(cols))
     props_for_groups = {k: v for k, v in AGGREGATION_FUNCTIONS.items() if k in cols}
 
+    # Keep the unweighted vintage fields: in clusters mixing retired and
+    # active units they are re-derived from the active units below.
+    vintage_cols = [c for c in ["Capacity", *VINTAGE_COLUMNS] if c in df.columns]
+    vintage_df = df[vintage_cols].copy()
+
     df = df.assign(
         lat=df.lat.astype(float),
         lon=df.lon.astype(float),
@@ -515,6 +578,7 @@ def aggregate_units(
         duplicates = duke(df.query(query) if query else df, threads=threads)
 
     df = cliques(df, duplicates)
+    vintage = active_only_vintage(vintage_df, df["grouped"])
     df = df.groupby("grouped").agg(props_for_groups)
 
     no_downcast_ctx = (
@@ -525,11 +589,13 @@ def aggregate_units(
     with no_downcast_ctx:
         df[str_cols] = df[str_cols].replace("", pd.NA).infer_objects()
 
+    df = df.assign(
+        **df[weighted_cols].div(df["Capacity"], axis=0).where(lambda df: df != 0)
+    )
+    if not vintage.empty:
+        df.loc[vintage.index, vintage.columns] = vintage
     df = (
-        df.assign(
-            **df[weighted_cols].div(df["Capacity"], axis=0).where(lambda df: df != 0)
-        )
-        .reset_index(drop=True)
+        df.reset_index(drop=True)
         .pipe(clean_name)
         .reindex(columns=cols)
         .pipe(set_column_name, ds_name)
