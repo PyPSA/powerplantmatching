@@ -19,6 +19,7 @@ nav:
     - About:
       - Release Notes: release-notes.md
       - Contributors: contributors.md
+      - AI-based Contributions: ai.md
       - Citing: citing.md
       - License: license.md
     - Support:

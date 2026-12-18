@@ -8,6 +8,8 @@ SPDX-License-Identifier: MIT
 
 ## Upcoming Version
 
+* Added rules for AI-based contributions, see [AI-based Contributions](ai.md).
+
 * **Breaking change:** The option `matched_data_url` in the config must now be an http(s) URL; local paths no longer work.
 
 * **Breaking change:** `set_uncommon_fueltypes_to_other()` now takes `fueltypes` as an explicit keyword argument; other keyword arguments are no longer silently accepted and now raise a `TypeError` instead.
