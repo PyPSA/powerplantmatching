@@ -5,6 +5,7 @@ Closes # (if applicable).
 
 ## Checklist
 
+- [ ] I wrote the description myself and reviewed, understood and tested all changes ([AI rules](https://powerplantmatching.readthedocs.io/en/latest/ai/)).
 - [ ] Code changes are sufficiently documented; i.e. new functions contain docstrings and further explanations may be given in `docs`.
 - [ ] Unit tests for new features were added (if applicable).
 - [ ] A note for the release notes `docs/release_notes.md` of the upcoming release is included.
